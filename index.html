@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Flappy Bird" />
+  <title>Flappy Bird – Resource Monitor</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #090e1a; height: 100%; overflow: hidden; }
+    #root { height: 100%; }
+    @keyframes fadeIn { from { opacity:0; transform:scale(0.85); } to { opacity:1; transform:scale(1); } }
+    @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:0.45} }
+    @keyframes float  { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-9px)} }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    // ─── Constants ──────────────────────────────────────────────────────────────
+    const GAME_W = 380;
+    const GAME_H = 480;
+    const BIRD_X = 80;
+    const BIRD_R = 18;
+    const PIPE_W = 54;
+    const GAP = 200;
+    const GRAVITY = 0.22;
+    const JUMP = -5.5;
+    const PIPE_SPEED = 1.4;
+    const PIPE_INTERVAL = 2800;
+    const MAX_HISTORY = 60;
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    // ─── Speedometer Gauge ──────────────────────────────────────────────────────
+    function Gauge({ value, label, annotation }) {
+      const MIN_ANGLE = -210;
+      const MAX_ANGLE = 30;
+      const angle = MIN_ANGLE + (value / 100) * (MAX_ANGLE - MIN_ANGLE);
+      const R = 70;
+      const cx = 90, cy = 90;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const nx = cx + (R - 8) * Math.cos(toRad(angle));
+      const ny = cy + (R - 8) * Math.sin(toRad(angle));
+
+      function arcPath(r, startDeg, endDeg) {
+        const s = toRad(startDeg), e = toRad(endDeg);
+        const x1 = cx + r * Math.cos(s), y1 = cy + r * Math.sin(s);
+        const x2 = cx + r * Math.cos(e), y2 = cy + r * Math.sin(e);
+        const large = endDeg - startDeg > 180 ? 1 : 0;
+        return `M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2}`;
+      }
+
+      const zones = [
+        { from: -210, to: -130, color: "#4ade80" },
+        { from: -130, to: -70,  color: "#facc15" },
+        { from: -70,  to:  30,  color: "#f87171" },
+      ];
+
+      const ticks = Array.from({ length: 11 }, (_, i) => {
+        const deg = MIN_ANGLE + (i / 10) * 240;
+        const r1 = R - 2, r2 = i % 5 === 0 ? R - 14 : R - 8;
+        const rad = toRad(deg);
+        return {
+          x1: cx + r1 * Math.cos(rad), y1: cy + r1 * Math.sin(rad),
+          x2: cx + r2 * Math.cos(rad), y2: cy + r2 * Math.sin(rad),
+          major: i % 5 === 0
+        };
+      });
+
+      const labelMarks = [{ val: "0", deg: -210 }, { val: "50", deg: -90 }, { val: "100", deg: 30 }];
+      const needleColor = value < 33 ? "#4ade80" : value < 66 ? "#facc15" : "#f87171";
+
+      return (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+          <svg width={180} height={115} viewBox="0 0 180 115">
+            <circle cx={cx} cy={cy} r={R + 8} fill="#1e1e2e" />
+            {zones.map((z, i) => (
+              <path key={i} d={arcPath(R, z.from, z.to)} fill="none" stroke={z.color} strokeWidth={8} opacity={0.3} />
+            ))}
+            <path d={arcPath(R, MIN_ANGLE, angle)} fill="none" stroke={needleColor} strokeWidth={8} opacity={0.9} strokeLinecap="round" />
+            {ticks.map((t, i) => (
+              <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2}
+                stroke={t.major ? "#cbd5e1" : "#475569"} strokeWidth={t.major ? 2 : 1} />
+            ))}
+            {labelMarks.map((m, i) => {
+              const rad = toRad(m.deg);
+              return (
+                <text key={i}
+                  x={cx + (R - 22) * Math.cos(rad)}
+                  y={cy + (R - 22) * Math.sin(rad)}
+                  textAnchor="middle" dominantBaseline="middle"
+                  fontSize={9} fill="#94a3b8" fontFamily="monospace">
+                  {m.val}
+                </text>
+              );
+            })}
+            <line x1={cx} y1={cy} x2={nx} y2={ny}
+              stroke={needleColor} strokeWidth={3} strokeLinecap="round"
+              style={{ filter: `drop-shadow(0 0 5px ${needleColor})` }} />
+            <circle cx={cx} cy={cy} r={7} fill="#334155" stroke={needleColor} strokeWidth={2} />
+            <circle cx={cx} cy={cy} r={3} fill={needleColor} />
+            <text x={cx} y={cy + 26} textAnchor="middle" fontSize={15}
+              fill={needleColor} fontFamily="monospace" fontWeight="bold">
+              {Math.round(value)}%
+            </text>
+          </svg>
+          <div style={{ fontFamily: "monospace", fontSize: 12, fontWeight: "bold", color: "#e2e8f0", letterSpacing: 2 }}>
+            {label}
+          </div>
+          <div style={{ height: 20, display: "flex", alignItems: "center" }}>
+            {annotation && (
+              <div style={{
+                background: needleColor, color: "#0f172a", fontFamily: "monospace",
+                fontSize: 10, fontWeight: "bold", padding: "2px 8px", borderRadius: 10,
+                animation: "fadeIn 0.2s ease",
+              }}>{annotation}</div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ─── History Chart ───────────────────────────────────────────────────────────
+    function HistoryChart({ data, color }) {
+      const W = 160, H = 40;
+      const pts = data.length < 2 ? [...Array(2 - data.length).fill(0), ...data] : data;
+      const path = pts.map((v, i) =>
+        `${i === 0 ? "M" : "L"} ${((i / (MAX_HISTORY - 1)) * W).toFixed(1)},${(H - (v / 100) * H).toFixed(1)}`
+      ).join(" ");
+      return (
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ borderRadius: 6 }}>
+          <rect width={W} height={H} fill="#0f172a" />
+          {[25, 50, 75].map(p => (
+            <line key={p} x1={0} y1={H - (p / 100) * H} x2={W} y2={H - (p / 100) * H}
+              stroke="#1e293b" strokeWidth={1} />
+          ))}
+          <path d={path + ` L ${W},${H} L 0,${H} Z`} fill={color} opacity={0.18} />
+          <path d={path} fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      );
+    }
+
+    // ─── Pipe ────────────────────────────────────────────────────────────────────
+    function PipePair({ x, gapY }) {
+      const topH = gapY - GAP / 2;
+      const botY = gapY + GAP / 2;
+      return (
+        <React.Fragment>
+          <rect x={x} y={0} width={PIPE_W} height={topH} fill="#15803d" rx={4} />
+          <rect x={x - 4} y={topH - 18} width={PIPE_W + 8} height={18} fill="#16a34a" rx={3} />
+          <rect x={x} y={botY} width={PIPE_W} height={GAME_H - botY} fill="#15803d" rx={4} />
+          <rect x={x - 4} y={botY} width={PIPE_W + 8} height={18} fill="#16a34a" rx={3} />
+        </React.Fragment>
+      );
+    }
+
+    // ─── Bird ────────────────────────────────────────────────────────────────────
+    function Bird({ y, vy, dead }) {
+      const rotation = clamp(vy * 4, -30, 90);
+      return (
+        <g transform={`translate(${BIRD_X},${y}) rotate(${rotation})`}>
+          <ellipse cx={0} cy={0} rx={BIRD_R} ry={BIRD_R - 3} fill={dead ? "#94a3b8" : "#fbbf24"} />
+          <ellipse cx={-4} cy={5} rx={10} ry={6} fill={dead ? "#64748b" : "#f59e0b"} />
+          <circle cx={9} cy={-5} r={5} fill="white" />
+          <circle cx={11} cy={-5} r={3} fill="#1e293b" />
+          <circle cx={12} cy={-6} r={1} fill="white" />
+          <polygon points="15,-1 22,2 15,5" fill="#f97316" />
+          <circle cx={5} cy={3} r={4} fill="#fca5a5" opacity={0.6} />
+        </g>
+      );
+    }
+
+    // ─── Main App ────────────────────────────────────────────────────────────────
+    function FlappyBird() {
+      const [phase, setPhase] = useState("idle");
+      const [birdY, setBirdY] = useState(GAME_H / 2);
+      const [birdVY, setBirdVY] = useState(0);
+      const [pipes, setPipes] = useState([]);
+      const [score, setScore] = useState(0);
+      const [bestScore, setBestScore] = useState(0);
+      const [bgOffset, setBgOffset] = useState(0);
+      const [cpuVal, setCpuVal] = useState(8);
+      const [memVal, setMemVal] = useState(22);
+      const [cpuHistory, setCpuHistory] = useState(Array(MAX_HISTORY).fill(8));
+      const [memHistory, setMemHistory] = useState(Array(MAX_HISTORY).fill(22));
+      const [cpuNote, setCpuNote] = useState("");
+      const [memNote, setMemNote] = useState("");
+
+      const phaseRef = useRef("idle");
+      const birdYRef = useRef(GAME_H / 2);
+      const birdVYRef = useRef(0);
+      const pipesRef = useRef([]);
+      const scoreRef = useRef(0);
+      const lastPipeTime = useRef(0);
+      const animRef = useRef(null);
+      const lastFrameTime = useRef(0);
+      const cpuTarget = useRef(8);
+      const memTarget = useRef(22);
+      const noteTimers = useRef({ cpu: null, mem: null });
+
+      function showNote(type, text) {
+        if (type === "cpu") {
+          setCpuNote(text);
+          clearTimeout(noteTimers.current.cpu);
+          noteTimers.current.cpu = setTimeout(() => setCpuNote(""), 1500);
+        } else {
+          setMemNote(text);
+          clearTimeout(noteTimers.current.mem);
+          noteTimers.current.mem = setTimeout(() => setMemNote(""), 1500);
+        }
+      }
+
+      function triggerCPU(amount, note) {
+        cpuTarget.current = clamp(cpuTarget.current + amount, 0, 100);
+        if (note) showNote("cpu", note);
+      }
+      function triggerMem(amount, note) {
+        memTarget.current = clamp(memTarget.current + amount, 0, 100);
+        if (note) showNote("mem", note);
+      }
+
+      const jump = useCallback(() => {
+        if (phaseRef.current === "dead") return;
+        if (phaseRef.current === "idle") {
+          setPhase("playing");
+          phaseRef.current = "playing";
+          lastPipeTime.current = performance.now();
+        }
+        birdVYRef.current = JUMP;
+        triggerCPU(18, "⚡ Physics calc!");
+      }, []);
+
+      useEffect(() => {
+        const onKey = (e) => {
+          if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); jump(); }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }, [jump]);
+
+      useEffect(() => {
+        let historyAccum = 0;
+
+        function loop(ts) {
+          const dt = Math.min(ts - lastFrameTime.current, 50);
+          lastFrameTime.current = ts;
+
+          if (phaseRef.current === "playing") {
+            birdVYRef.current += GRAVITY;
+            birdYRef.current += birdVYRef.current;
+
+            if (ts - lastPipeTime.current > PIPE_INTERVAL) {
+              const gapY = 130 + Math.random() * (GAME_H - 260);
+              pipesRef.current = [...pipesRef.current, { x: GAME_W + 10, gapY, id: ts, passed: false }];
+              lastPipeTime.current = ts;
+              triggerMem(12, "📦 New pipe object!");
+              triggerCPU(8, "🖥️ Render update!");
+            }
+
+            pipesRef.current = pipesRef.current
+              .map(p => ({ ...p, x: p.x - PIPE_SPEED }))
+              .filter(p => p.x > -PIPE_W - 10);
+
+            let scored = false;
+            pipesRef.current = pipesRef.current.map(p => {
+              if (!p.passed && p.x + PIPE_W < BIRD_X) { scored = true; return { ...p, passed: true }; }
+              return p;
+            });
+            if (scored) {
+              scoreRef.current += 1;
+              setScore(scoreRef.current);
+              triggerCPU(14, "🏆 Score computed!");
+              triggerMem(4, "💾 Score stored!");
+            }
+
+            const by = birdYRef.current;
+            const dead = by - BIRD_R < 0 || by + BIRD_R > GAME_H - 30 ||
+              pipesRef.current.some(p => {
+                const inX = BIRD_X + BIRD_R > p.x + 4 && BIRD_X - BIRD_R < p.x + PIPE_W - 4;
+                const inY = by - BIRD_R < p.gapY - GAP / 2 || by + BIRD_R > p.gapY + GAP / 2;
+                return inX && inY;
+              });
+
+            if (dead) {
+              phaseRef.current = "dead";
+              setPhase("dead");
+              setBestScore(b => Math.max(b, scoreRef.current));
+              triggerCPU(35, "💥 Crash handler!");
+              triggerMem(-15, "🗑️ Freeing memory!");
+            }
+
+            setBgOffset(o => (o + 0.5) % 400);
+            setBirdY(birdYRef.current);
+            setBirdVY(birdVYRef.current);
+            setPipes([...pipesRef.current]);
+
+            cpuTarget.current = lerp(cpuTarget.current, 8 + pipesRef.current.length * 2.5 + 6, 0.04);
+            memTarget.current = lerp(memTarget.current, 22 + pipesRef.current.length * 3.5 + scoreRef.current * 0.4, 0.03);
+          } else if (phaseRef.current === "dead") {
+            cpuTarget.current = lerp(cpuTarget.current, 12, 0.025);
+            memTarget.current = lerp(memTarget.current, 18, 0.02);
+          } else {
+            cpuTarget.current = lerp(cpuTarget.current, 8 + Math.sin(ts * 0.001) * 3, 0.05);
+            memTarget.current = lerp(memTarget.current, 22 + Math.sin(ts * 0.0007) * 2, 0.05);
+          }
+
+          setCpuVal(v => clamp(lerp(v, cpuTarget.current + (Math.random() - 0.5) * 4, 0.18), 0, 100));
+          setMemVal(v => clamp(lerp(v, memTarget.current + (Math.random() - 0.5) * 2, 0.12), 0, 100));
+
+          historyAccum += dt;
+          if (historyAccum > 130) {
+            historyAccum = 0;
+            setCpuHistory(h => [...h.slice(-(MAX_HISTORY - 1)), clamp(cpuTarget.current, 0, 100)]);
+            setMemHistory(h => [...h.slice(-(MAX_HISTORY - 1)), clamp(memTarget.current, 0, 100)]);
+          }
+
+          animRef.current = requestAnimationFrame(loop);
+        }
+
+        lastFrameTime.current = performance.now();
+        animRef.current = requestAnimationFrame(loop);
+        return () => cancelAnimationFrame(animRef.current);
+      }, []);
+
+      function restart() {
+        birdYRef.current = GAME_H / 2;
+        birdVYRef.current = 0;
+        pipesRef.current = [];
+        scoreRef.current = 0;
+        cpuTarget.current = 8;
+        memTarget.current = 22;
+        lastPipeTime.current = performance.now();
+        setBirdY(GAME_H / 2);
+        setBirdVY(0);
+        setPipes([]);
+        setScore(0);
+        setPhase("idle");
+        phaseRef.current = "idle";
+      }
+
+      const clouds = [{ x: 40, y: 55, s: 1 }, { x: 185, y: 28, s: 0.7 }, { x: 295, y: 75, s: 0.85 }];
+
+      return (
+        <div onClick={jump} style={{
+          display: "flex", gap: 0, background: "#090e1a", minHeight: "100vh",
+          alignItems: "center", justifyContent: "center",
+          fontFamily: "monospace", userSelect: "none", cursor: "pointer",
+          touchAction: "none",
+        }}>
+          {/* Game Panel */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+            <div style={{ display: "flex", gap: 32, color: "#e2e8f0", fontSize: 13, letterSpacing: 2 }}>
+              <span>SCORE: <span style={{ color: "#fbbf24", fontWeight: "bold" }}>{score}</span></span>
+              <span>BEST: <span style={{ color: "#4ade80", fontWeight: "bold" }}>{bestScore}</span></span>
+            </div>
+
+            <div style={{
+              position: "relative", width: GAME_W, height: GAME_H, borderRadius: 16,
+              overflow: "hidden", border: "2px solid #1e3a5f",
+              boxShadow: "0 0 40px #0ea5e930",
+            }}>
+              <svg width={GAME_W} height={GAME_H}>
+                <defs>
+                  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0c4a6e" />
+                    <stop offset="100%" stopColor="#0ea5e9" />
+                  </linearGradient>
+                </defs>
+                <rect width={GAME_W} height={GAME_H} fill="url(#sky)" />
+                {clouds.map((c, i) => (
+                  <g key={i} transform={`translate(${(c.x - bgOffset * 0.3 + 400) % 420 - 20},${c.y}) scale(${c.s})`} opacity={0.55}>
+                    <ellipse cx={0} cy={0} rx={35} ry={18} fill="white" />
+                    <ellipse cx={20} cy={-8} rx={25} ry={15} fill="white" />
+                    <ellipse cx={-18} cy={-5} rx={20} ry={13} fill="white" />
+                  </g>
+                ))}
+                <rect x={0} y={GAME_H - 30} width={GAME_W} height={30} fill="#854d0e" />
+                <rect x={0} y={GAME_H - 35} width={GAME_W} height={8} fill="#a16207" />
+                {Array.from({ length: 10 }).map((_, i) => (
+                  <rect key={i}
+                    x={((i * 42 - bgOffset * 1.5) % (GAME_W + 42) + GAME_W) % (GAME_W + 42) - 42}
+                    y={GAME_H - 34} width={28} height={6} fill="#ca8a04" rx={2} />
+                ))}
+                {pipes.map(p => <PipePair key={p.id} x={p.x} gapY={p.gapY} />)}
+                <Bird y={birdY} vy={birdVY} dead={phase === "dead"} />
+              </svg>
+
+              {phase === "idle" && (
+                <div style={{
+                  position: "absolute", inset: 0, display: "flex", flexDirection: "column",
+                  alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.45)", gap: 14,
+                }}>
+                  <div style={{ fontSize: 40, animation: "float 2s ease-in-out infinite" }}>🐦</div>
+                  <div style={{ color: "#fbbf24", fontSize: 24, fontWeight: "bold", letterSpacing: 3 }}>FLAPPY BIRD</div>
+                  <div style={{ color: "#7dd3fc", fontSize: 12, letterSpacing: 1 }}>Watch the computer work in real time!</div>
+                  <div style={{ color: "#e2e8f0", fontSize: 13, letterSpacing: 2, animation: "pulse 1.2s ease-in-out infinite", marginTop: 6 }}>
+                    TAP TO START
+                  </div>
+                </div>
+              )}
+
+              {phase === "dead" && (
+                <div style={{
+                  position: "absolute", inset: 0, display: "flex", flexDirection: "column",
+                  alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.6)", gap: 10,
+                }}>
+                  <div style={{ fontSize: 34 }}>💥</div>
+                  <div style={{ color: "#f87171", fontSize: 22, fontWeight: "bold", letterSpacing: 2 }}>GAME OVER</div>
+                  <div style={{ color: "#fbbf24", fontSize: 14 }}>Score: {score}</div>
+                  <button onClick={e => { e.stopPropagation(); restart(); }} style={{
+                    marginTop: 10, background: "#fbbf24", color: "#0f172a", border: "none",
+                    borderRadius: 8, padding: "10px 28px", fontSize: 13, fontWeight: "bold",
+                    fontFamily: "monospace", letterSpacing: 2, cursor: "pointer",
+                  }}>▶ RESTART</button>
+                </div>
+              )}
+            </div>
+            <div style={{ color: "#334155", fontSize: 11, letterSpacing: 1 }}>TAP SCREEN OR PRESS SPACE TO FLAP</div>
+          </div>
+
+          {/* Resource Monitor Panel */}
+          <div style={{
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+            marginLeft: 20, background: "#111827", borderRadius: 16,
+            padding: "18px 18px", border: "1px solid #1e3a5f",
+            boxShadow: "0 0 30px #0ea5e918", minWidth: 205,
+          }}>
+            <div style={{ color: "#38bdf8", fontSize: 10, letterSpacing: 3, fontWeight: "bold", marginBottom: 2 }}>
+              ◈ RESOURCE MONITOR
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+              <div style={{
+                width: 8, height: 8, borderRadius: "50%",
+                background: phase === "playing" ? "#4ade80" : phase === "dead" ? "#f87171" : "#facc15",
+                boxShadow: `0 0 8px ${phase === "playing" ? "#4ade80" : phase === "dead" ? "#f87171" : "#facc15"}`,
+                animation: phase === "playing" ? "pulse 1s ease-in-out infinite" : "none",
+              }} />
+              <span style={{ color: "#94a3b8", fontSize: 10, letterSpacing: 1 }}>
+                {phase === "playing" ? "RUNNING" : phase === "dead" ? "CRASHED" : "IDLE"}
+              </span>
+            </div>
+
+            {/* CPU */}
+            <div style={{
+              background: "#0f172a", borderRadius: 12, padding: "10px 12px 8px",
+              border: "1px solid #1e293b", width: "100%",
+              display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
+            }}>
+              <Gauge value={cpuVal} label="CPU" annotation={cpuNote} />
+              <div style={{ color: "#334155", fontSize: 9, letterSpacing: 1 }}>HISTORY</div>
+              <HistoryChart data={cpuHistory} color="#38bdf8" />
+            </div>
+
+            {/* Memory */}
+            <div style={{
+              background: "#0f172a", borderRadius: 12, padding: "10px 12px 8px",
+              border: "1px solid #1e293b", width: "100%",
+              display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
+            }}>
+              <Gauge value={memVal} label="MEMORY" annotation={memNote} />
+              <div style={{ color: "#334155", fontSize: 9, letterSpacing: 1 }}>HISTORY</div>
+              <HistoryChart data={memHistory} color="#a78bfa" />
+            </div>
+
+            {/* Legend */}
+            <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3, width: "100%", padding: "0 2px" }}>
+              {[["#4ade80","Low (0–33%)"],["#facc15","Medium (34–66%)"],["#f87171","High (67–100%)"]].map(([c, t], i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div style={{ width: 10, height: 3, borderRadius: 2, background: c }} />
+                  <span style={{ color: "#475569", fontSize: 9, letterSpacing: 1 }}>{t}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<FlappyBird />);
+  </script>
+</body>
+</html>
