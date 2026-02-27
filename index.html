@@ -383,7 +383,7 @@
           lastPipeTime.current = performance.now();
         }
         birdVYRef.current = JUMP;
-        triggerCPU(18, "PHYSICS!");
+        triggerCPU(18, "CALCULATED JUMP DISTANCE");
       }, []);
 
       useEffect(() => {
@@ -408,7 +408,7 @@
               const gapY = 130 + Math.random() * (GAME_H - 280);
               pipesRef.current = [...pipesRef.current, { x: GAME_W + 10, gapY, id: ts, passed: false }];
               lastPipeTime.current = ts;
-              triggerMem(12, "NEW OBJ!");
+              triggerMem(12, "STORE NEW OBJECT");
               triggerCPU(8, "REDRAW!");
             }
 
@@ -425,7 +425,7 @@
             if (scored) {
               scoreRef.current += 1;
               setScore(scoreRef.current);
-              triggerCPU(14, "SCORE!");
+              triggerCPU(14, "CALCULATED NEW SCORE!");
               triggerMem(4, "SAVED!");
               const sid = ts;
               setStars(s => [...s, { id: sid, x: BIRD_X + 20, y: birdYRef.current - 30 }]);
@@ -445,7 +445,7 @@
               setPhase("dead");
               setBestScore(b => Math.max(b, scoreRef.current));
               triggerCPU(35, "CRASH!");
-              triggerMem(-15, "CLEANUP!");
+              triggerMem(-15, "FREE UP MEMORY!");
             }
 
             setBgOffset(o => (o + 0.4) % 500);
@@ -593,7 +593,7 @@
                   display:"flex", flexDirection:"column",
                   alignItems:"center", justifyContent:"center", gap:12,
                 }}>
-                  <div style={{ fontSize:32, animation:"shake 0.4s ease-in-out 3" }}>💀</div>
+                  <div style={{ fontSize:32, animation:"shake 0.4s ease-in-out 3" }}>❌</div>
                   <div style={{ fontSize:10, color:"#cc3333" }}>GAME OVER</div>
                   <div style={{ fontSize:7, color:C.textMid }}>SCORE: {score}</div>
                   <button onClick={e => { e.stopPropagation(); restart(); }} style={{
@@ -639,9 +639,9 @@
               padding:"10px 10px 6px", width:"100%",
               display:"flex", flexDirection:"column", alignItems:"center", gap:4,
             }}>
-              <PixelGauge value={cpuVal} label="CPU"
+              <PixelGauge value={cpuVal} label="CPU USAGE"
                 trackColor="#ffd0d0" fillColor="#a8e6b8"
-                icon="[C]" annotation={cpuNote} />
+                icon="" annotation={cpuNote} />
               <div style={{ fontSize:6, color:"#c0a898" }}>HISTORY</div>
               <PixelLineChart data={cpuHistory} color="#88cc99" />
             </div>
@@ -653,9 +653,9 @@
               padding:"10px 10px 6px", width:"100%",
               display:"flex", flexDirection:"column", alignItems:"center", gap:4,
             }}>
-              <PixelGauge value={memVal} label="MEM"
+              <PixelGauge value={memVal} label="MEMORY USAGE"
                 trackColor="#d4c5f9" fillColor="#c5b4e3"
-                icon="[M]" annotation={memNote} />
+                icon="" annotation={memNote} />
               <div style={{ fontSize:6, color:"#c0a898" }}>HISTORY</div>
               <PixelLineChart data={memHistory} color="#b39ddb" />
             </div>
